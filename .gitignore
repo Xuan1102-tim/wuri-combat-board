@@ -1,0 +1,5 @@
+# 勤務表含同仁個資，一律不進版本庫
+test-data/
+*.xlsx
+*.xls
+.claude/

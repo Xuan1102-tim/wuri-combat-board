@@ -1,0 +1,13 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "boards": {
+      "$id": {
+        ".read": "$id.length >= 20",
+        ".write": "$id.length >= 20",
+        ".validate": "newData.hasChildren(['json', 'by', 'at']) && newData.child('json').isString() && newData.child('json').val().length < 1000000"
+      }
+    }
+  }
+}

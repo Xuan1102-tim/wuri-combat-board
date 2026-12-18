@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>烏日分隊 電子作戰編組表</title>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<!-- 更新 roster-parser.js 時一併改這個版本號，避免瀏覽器沿用快取的舊版 -->
+<script src="roster-parser.js?v=2026121806"></script>
+<!-- 多人同步：Firebase Realtime Database（設定在 firebase-config.js；改版時一併更新 ?v=） -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="firebase-config.js?v=2026121801"></script>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden}
+  body{background:#0f172a;color:#0f172a;
+    font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",system-ui,sans-serif}
+
+  /* ---- 看板 ---- */
+  #board{position:absolute;inset:6px;display:grid;gap:3px;padding:3px;border-radius:14px;background:#334155;
+    grid-template-columns:1.12fr repeat(7,1fr);
+    grid-template-rows:1.1fr 1fr .9fr repeat(5,1fr) 1fr 1.45fr;
+    font-size:min(3.05vw,5.1vh);font-weight:800;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+  .c{background:#fff;border-radius:7px;display:flex;align-items:center;justify-content:center;text-align:center;
+     overflow:hidden;white-space:nowrap;line-height:1.1;position:relative}
+  .title{background:linear-gradient(180deg,#1e3a8a,#172554);color:#fff;font-size:.95em;letter-spacing:.08em}
+  .title.clock{font-variant-numeric:tabular-nums;color:#fde68a}
+  .lab{background:#e2e8f0;color:#1e293b;letter-spacing:.3em;padding-left:.3em;font-size:.92em}
+  .tag-red{background:#dc2626;color:#fff;font-size:.72em;letter-spacing:.12em}
+  .veh{background:#facc15;color:#1c1917}
+  .veh.amb{background:#93c5fd;color:#0c2a5b}
+  .veh.out{background:#fde68a}
+  .red{color:#dc2626}
+  .blue{color:#1d4ed8}
+  .drv{background:#1d4ed8;color:#fff}
+  .rest-h{background:#86efac;color:#14532d;letter-spacing:.3em;font-size:.9em}
+  .rest{background:#dcfce7;color:#14532d}
+  .sub{flex-direction:column;padding:0}
+  .sub .mini{font-size:.45em;background:#bbf7d0;color:#14532d;width:100%;padding:2px 0}
+  .sub .mini.out{background:#fde68a;color:#78350f}
+  .sub .nm{flex:1;display:flex;align-items:center;justify-content:center}
+  .duo{padding:0;align-items:stretch}
+  .duo>.drop{flex:1;display:flex;align-items:center;justify-content:center;font-size:.62em;min-width:0}
+  .duo>.drop+.drop{border-left:1px dashed #cbd5e1}
+  .clash{background:#fef3c7 !important;color:#92400e !important}
+  .standby{justify-content:flex-start;padding:0 .5em;font-size:.6em;color:#1d4ed8;white-space:normal;text-align:left;
+    font-variant-numeric:tabular-nums;letter-spacing:.02em;word-break:break-all;line-height:1.3}
+  .free{background:#fff7ed;justify-content:flex-start;align-items:center;gap:.25em;padding:.15em .35em;flex-wrap:wrap;
+    white-space:normal;align-content:center}
+  .free .hd{font-size:.42em;color:#9a3412;background:#fed7aa;border-radius:4px;padding:2px 6px;letter-spacing:.1em}
+  .free .p{font-size:.62em;background:#ffedd5;color:#9a3412;border:1px solid #fdba74;border-radius:999px;padding:.08em .5em}
+  .free .none{font-size:.45em;color:#c2410c;opacity:.6}
+
+  /* ---- 人名：隨時可拖 ---- */
+  .p{display:inline-block;padding:.04em .2em;border-radius:.2em;touch-action:none;user-select:none;-webkit-user-select:none;
+     cursor:grab;transition:background .12s, transform .12s}
+  .p:hover{background:rgba(29,78,216,.1);transform:scale(1.04)}
+  .drv .p:hover{background:rgba(255,255,255,.18)}
+  .p.picked{outline:3px solid #f97316;outline-offset:1px}
+  .p.dragging{opacity:.3}
+  .drop.over{box-shadow:inset 0 0 0 4px #f97316}
+  .ghost{position:fixed;pointer-events:none;z-index:99;transform:translate(-50%,-60%) rotate(-2deg);background:#fff;
+    border:2px solid #f97316;padding:6px 14px;border-radius:10px;font-weight:800;font-size:24px;color:#0f172a;
+    box-shadow:0 10px 24px rgba(0,0,0,.35)}
+
+  /* ---- 選單（右下角 ⚙） ---- */
+  #modeSw{position:fixed;right:150px;bottom:12px;height:30px;display:flex;border-radius:15px;overflow:hidden;z-index:20;
+    background:#1e293b;box-shadow:0 2px 6px rgba(0,0,0,.3);opacity:.9}
+  #modeSw button{border:0;background:transparent;color:#94a3b8;font:13px "Microsoft JhengHei",sans-serif;padding:0 12px;cursor:pointer}
+  #modeSw button.on{background:#2563eb;color:#fff;font-weight:700}
+  #modeSw button[data-m=manual].on{background:#f97316}
+  .veh.stop{background:#94a3b8 !important;color:#fff;flex-direction:column;line-height:1.05}
+  .veh.stop small{font-size:.5em;background:#dc2626;border-radius:4px;padding:0 6px}
+  #reload{position:fixed;right:50px;bottom:12px;height:30px;padding:0 12px;border-radius:15px;border:0;z-index:20;
+    background:#1e293b;color:#e2e8f0;font:13px "Microsoft JhengHei",sans-serif;cursor:pointer;opacity:.8;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+  #reload:hover{opacity:1;background:#f97316;color:#fff}
+  #gear{position:fixed;right:12px;bottom:12px;width:30px;height:30px;border-radius:50%;border:0;z-index:20;
+    background:#1e293b;color:#e2e8f0;font-size:15px;cursor:pointer;opacity:.8;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+  #gear:hover{opacity:1}
+  #menu{position:fixed;right:12px;bottom:50px;z-index:20;display:none;flex-direction:column;gap:6px;min-width:220px;
+    background:#fff;border-radius:12px;padding:12px;box-shadow:0 12px 30px rgba(0,0,0,.35);font-size:14px}
+  #menu.open{display:flex}
+  #menu b{font-size:13px;color:#64748b}
+  #menu button,#menu label,#menu select{font:inherit;border:1px solid #cbd5e1;background:#f8fafc;border-radius:8px;
+    padding:7px 10px;cursor:pointer;text-align:left}
+  #menu button:hover,#menu label:hover{background:#eef2ff}
+  #menu input{display:none}
+  #menu .tip{font-size:12px;color:#64748b;line-height:1.5}
+  #slotTag{position:fixed;left:14px;bottom:10px;font-size:12px;color:#94a3b8;z-index:5;pointer-events:none}
+  #slotTag.off{color:#f97316;font-weight:700}
+  #empty{position:fixed;inset:0;display:flex;flex-direction:column;gap:18px;align-items:center;justify-content:center;
+    background:#0f172a;color:#e2e8f0;font-size:22px;z-index:30}
+  #empty label{background:#f97316;color:#fff;padding:14px 28px;border-radius:12px;cursor:pointer;font-weight:800}
+  #empty input{display:none}
+  #empty button{background:#334155;color:#e2e8f0;border:0;padding:10px 22px;border-radius:10px;font:inherit;font-size:15px;cursor:pointer}
+  #net{position:fixed;right:250px;bottom:18px;font-size:12px;color:#94a3b8;z-index:20;pointer-events:none}
+  #net::before{content:"●";margin-right:4px}
+  #net.ok{color:#16a34a} #net.bad{color:#dc2626;font-weight:700} #net.local{color:#94a3b8}
+</style>
+</head>
+<body>
+<div id="board"></div>
+<div id="slotTag"></div>
+<div id="net"></div>
+<div id="modeSw" title="自動：依勤務表與時段自動編組；手動：編組固定，只靠拖拉調整"><button data-m="auto">自動</button><button data-m="manual">手動</button></div>
+<button id="reload" title="清除目前勤務表與調整，重新上傳">⟳ 重新整理</button>
+<button id="gear" title="設定">⚙</button>
+<div id="menu">
+  <b>時段</b>
+  <select id="slotSel"></select>
+  <button id="bNow">回到現在時段</button>
+  <button id="bApply">此時段調整套用到之後時段</button>
+  <button id="bReset">清除此時段的調整</button>
+  <b>勤務表</b>
+  <label>重新上傳勤務表<input type="file" class="file" accept=".xlsx,.xls"></label>
+  <div class="tip">拖人名到格子即可安排；格子互拖＝對調；拖回「未分配」＝移出。<br>手機也可先點人名、再點格子。</div>
+</div>
+<div id="empty"><div>請上傳今日勤務表</div><label>選擇 xlsx 檔<input type="file" class="file" accept=".xlsx,.xls"></label></div>
+
+<script>
+/* ============ 版面定義（照原編組表） ============ */
+const ROWS = ['帶隊官', '司機', '瞄子手', '副瞄子手', '搜救手'];
+const FIRE_COLS = [ { h: '11車', v: '11' }, { h: '51/92', v: '51' }, { h: '35車', v: '35' }, { h: '17/45', v: '17' } ];
+const ROLE_ROW = r => /帶隊|指揮/.test(r) ? '帶隊官' : /駕駛|司機/.test(r) ? '司機' : /副瞄/.test(r) ? '副瞄子手'
+  : /瞄子|操作|安全管制/.test(r) ? '瞄子手' : /搜救/.test(r) ? '搜救手' : null;
+
+let R = null, overrides = {}, sel = 0, follow = true, picked = null;
+let mode = 'auto', manual = {};   // 手動／自動模式、手動模式的固定編組
+const $ = id => document.getElementById(id);
+const nm = id => (R.people[id] || {}).name || id;
+const nowSlot = () => (new Date().getHours() - 8 + 24) % 24;
+
+/* 標題日期＝勤務表上的日期（民國年轉西元），星期由日期推算；讀不到就原樣顯示 */
+function rosterDateText() {
+  const m = String(R.date || '').match(/(\d{2,4})年\s*(\d{1,2})月\s*(\d{1,2})日/);
+  if (!m) return R.date || '';
+  const y = +m[1] < 1911 ? +m[1] + 1911 : +m[1];
+  const d = new Date(y, +m[2] - 1, +m[3]);
+  return `${y}年${+m[2]}月${+m[3]}日　星期${'日一二三四五六'[d.getDay()]}`;
+}
+
+const outsideAt = s => (R.outside && R.outside[s]) || [];
+
+/* 這人此時段不能上這台車的原因：休假、休息、在別台救護車（51 與 92 共用人員不算） */
+function blockReason(id, s, vehNum) {
+  const p = R.perSlot[s];
+  if (R.leave[id]) return R.leave[id];
+  if (p.rest.includes(id)) return '休息中';
+  const out = outsideAt(s).find(x => x.id === id);
+  if (out) return `外勤：${out.duty}`;
+  for (const a of AMB) {
+    if (a === vehNum || PAIRED[vehNum] === a) continue;
+    if (p['a' + a].includes(id)) return `出 ${a} 救護`;
+  }
+  return null;
+}
+
+const REAR = ['瞄子手', '副瞄子手', '搜救手'];   // 11 車後座
+/* 報停車輛：勤務表不會寫，由分隊告知後改這一行。車輛恢復就把編號拿掉，例如 []。 */
+const STOPPED = ['35'];   // 2026-12-18：35 車報停
+const isStopped = num => STOPPED.includes(num);
+
+/* 指揮官（11 車帶隊官）：
+   1. 勤務表編的帶隊官此時段可上車 → 就是他
+   2. 否則，在勤主管中此時段可上車者，編號小的優先
+   3. 主管全都在休息／外勤時 → 看誰之後還會回來（不是一路休息到隔天 08 點），最早回來的升任；
+      一路休息到結束的不列入 */
+function pickCommander(s, leader, cadre) {
+  const free = (id, t) => !blockReason(id, t, null);
+  const order = [...new Set([leader, ...cadre].filter(Boolean))];
+  if (leader && free(leader, s)) return { id: leader };
+  const now = order.find(id => free(id, s));
+  if (now) return { id: now, mini: leader ? `代理 ${leader}號` : '' };
+  let best = null;
+  for (const id of order) {
+    for (let t = s + 1; t < R.slots.length; t++) if (free(id, t)) { if (!best || t < best.t) best = { id, t }; break; }
+  }
+  if (!best) return { id: null };
+  return { id: best.id, resting: true, mini: `${R.slots[best.t].slice(0, 2)}時返隊` };
+}
+
+/* 依時段算出每一格的自動人選 */
+function cells(s) {
+  const p = R.perSlot[s], out = {};
+  const put = (key, auto, extra = {}) => out[key] = { key, auto: auto || null, ...extra };
+  // 當日主管＝勤務表救災任務編組中「烏日11」的帶隊官（與勤務分析專案相同）；找不到才用在勤主管中編號最小者
+  const v11 = R.vehicles.find(v => v.num === '11');
+  const leader = v11 && (v11.pos.find(x => /帶隊/.test(x.role)) || {}).base;
+  const cadre = Object.values(R.people).filter(x => x.team.includes('主管') && R.onDuty.has(x.id)).map(x => +x.id).sort((a, b) => a - b);
+  put('主管', leader || String(cadre[0] || ''));
+  put('值班', p.duty[0]);
+  put('值班2', p.duty[1]);
+  // 火警值班此時段出外勤（例如大隊公差）→ 由當時段值班人員代理；
+  // 值班人員已是另一位火值 → 這格留白；值班人員也在外勤或無值班 → 維持原人（黃色提醒）
+  const outIds = new Set(outsideAt(s).map(o => o.id));
+  const fw = [R.fireWatch[0] || null, R.fireWatch[1] || null];
+  const duty = p.duty[0];
+  fw.forEach((id, i) => {
+    let auto = id, mini = '';
+    if (id && outIds.has(id) && duty && !outIds.has(duty)) {
+      if (!fw.includes(duty)) {
+        auto = duty; mini = `代理 ${id}號 ${nm(id)}`;
+        fw[i] = duty;                    // 避免兩位火值都換成同一位值班人員
+      } else auto = null;                // 值班人員已是另一位火值：出公差的這格留白
+    }
+    put(`火警${i + 1}`, auto, { mini, autoOnlyMini: true });
+  });
+  // ---- 11 車帶隊官（指揮官）----
+  const cmd = pickCommander(s, leader, cadre.map(String));
+
+  // ---- 各車座位：先放基本編組，再做救護互補 ----
+  const seats = [];
+  for (const col of FIRE_COLS) {
+    const veh = R.vehicles.find(v => v.num === col.v) || { pos: [] };
+    for (const row of ROWS) {
+      const cands = veh.pos.filter(x => ROLE_ROW(x.role) === row);
+      const base = (cands.find(x => x.base) || cands[0] || {});
+      const mini = base.role && base.role !== row && !/指揮|駕駛/.test(base.role) ? base.role : '';
+      let who = base.base || null;
+      // 規則（不變）：92 車＝51 車人員 → 51 車司機、瞄子手直接跟著當時段 92 車的兩人
+      if (col.v === '51' && p.a92.length) {
+        if (row === '司機') who = p.a92[0] || null;
+        if (row === '瞄子手') who = p.a92[1] || null;
+      }
+      seats.push({ col: col.v, row, base: who, mini, auto: null });
+    }
+  }
+  const used = new Set(cmd.id ? [cmd.id] : []);
+  // 第一輪：基本編組的人能上車就上；升任指揮官的人離開原座位
+  for (const st of seats) {
+    if (st.col === '11' && st.row === '帶隊官') { st.auto = cmd.id; st.mini = cmd.mini || ''; st.noClash = cmd.resting; continue; }
+    if (!st.base) continue;
+    if (st.base === cmd.id) continue;
+    if (!blockReason(st.base, s, st.col)) { st.auto = st.base; used.add(st.base); }
+  }
+  // 第二輪（互補）：後座的人被調去開救護車時，由那台救護車原本的車組補上後座
+  for (const st of seats) {
+    if (st.auto || !st.base || !REAR.includes(st.row) || st.base === cmd.id) continue;
+    const amb = AMB.find(a => a !== st.col && PAIRED[st.col] !== a && p['a' + a].includes(st.base));
+    if (!amb) continue;
+    const crew = ((R.vehicles.find(v => v.num === amb) || {}).pos || []).map(x => x.base).filter(Boolean);
+    const sub = crew.find(id => !used.has(id) && !blockReason(id, s, st.col));
+    if (sub) { st.auto = sub; used.add(sub); }
+  }
+  // 第三輪（11 車補滿 5 人）：不滿 5 人時，先把 51 車後座拉到 11 車後座；
+  // 還不夠且 35 車報停，再把 35 車司機拉過來。35 車沒報停就不動 35 車司機。
+  const seat = (col, row) => seats.find(x => x.col === col && x.row === row);
+  const holes = () => REAR.map(r => seat('11', r)).filter(x => !x.auto);
+  const count11 = () => ROWS.filter(r => seat('11', r).auto).length;
+  const pull = (src, label) => {
+    const h = holes()[0]; if (!h || !src || !src.auto || count11() >= 5) return;
+    h.auto = src.auto; h.mini = label; h.noClash = true; h.moved = true; src.auto = null;
+  };
+  REAR.forEach(r => pull(seat('51', r), '51車調入'));
+  if (isStopped('35')) pull(seat('35', '司機'), '35車報停調入');
+  for (const st of seats) {
+    const isCmd = st.col === '11' && st.row === '帶隊官';
+    put(`${st.col}.${st.row}`, st.auto, { mini: st.mini, veh: st.col, noClash: st.noClash, autoOnlyMini: isCmd || st.moved });
+  }
+  ['91', '92'].forEach(a => { put(`${a}.0`, p['a' + a][0]); put(`${a}.1`, p['a' + a][1]); });
+  const outs = outsideAt(s);           // 依勤務分析規則：備註／訓練格中有寫人員編號的時段勤務
+  ROWS.forEach((row, i) => {
+    const o = outs[i];
+    // 超過 5 人時，最後一格合併顯示其餘人員的勤務名稱
+    const more = i === ROWS.length - 1 && outs.length > ROWS.length ? `（另有 ${outs.length - ROWS.length} 人外勤）` : '';
+    put(`外勤.${i}`, o && o.id, { mini: o ? o.duty + more : '' });
+  });
+  [0, 1, 2, 3, 4].forEach(i => put(`公差${i}`, R.errand[i]));
+  return out;
+}
+function eff(s, c) {
+  if (mode === 'manual') return manual[c.key] || null;   // 手動模式：只看固定編組，不套用自動規則
+  const o = overrides[s] && overrides[s][c.key];
+  return o !== undefined ? (o || null) : c.auto;
+}
+
+/* ============ 畫看板 ============ */
+function render() {
+  if (!R) return;
+  $('empty').style.display = 'none';
+  if (follow) sel = nowSlot();
+  const C = cells(sel), b = $('board'); b.innerHTML = '';
+  const used = new Set(Object.values(C).map(c => eff(sel, c)).filter(Boolean));
+  const add = (cls, html = '', style = '') => { const d = document.createElement('div'); d.className = 'c ' + cls; d.innerHTML = html; d.style.cssText = style; b.appendChild(d); return d; };
+  const person = (key, cls, style = '') => fill(add('drop ' + cls, '', style), key);
+  // 值班有兩人（例如值班＋替代役）時，同一格左右各放一人
+  const dutyCell = () => {
+    if (!eff(sel, C['值班2'])) return person('值班', 'red');
+    const d = add('red duo');
+    ['值班', '值班2'].forEach(k => { const x = document.createElement('div'); x.className = 'drop'; d.appendChild(x); fill(x, k); });
+  };
+  function fill(d, key) {
+    const c = C[key], id = eff(sel, c);
+    d.dataset.key = key;
+    if (!id) return d;
+    let box = d;
+    const isOut = key.startsWith('外勤');
+    const autoOnly = isOut || c.autoOnlyMini;   // 外勤名稱、代理標示：格子被手動換人後就不再顯示
+    const mini = autoOnly ? (id === c.auto ? c.mini : '') : c.mini;
+    if (mini) { d.classList.add('sub'); d.innerHTML = `<div class="mini${autoOnly ? ' out' : ''}">${mini}</div><div class="nm"></div>`; box = d.querySelector('.nm'); }
+    box.appendChild(chip(id, key));
+    const out = !isOut && outsideAt(sel).find(x => x.id === id);
+    const why = (c.noClash && id === c.auto) ? null : c.veh ? blockReason(id, sel, c.veh) : out ? `外勤：${out.duty}` : null;
+    if (why) { d.classList.add('clash'); d.title = `${nm(id)}：${why}`; }
+    return d;
+  }
+  const now = new Date();
+  // 第 1 列
+  add('title', '台中市政府消防局烏日分隊', 'grid-column:1/4');
+  add('title', rosterDateText(), 'grid-column:4/8');
+  add('title clock', `<span id="clock">${now.toTimeString().slice(0, 5)}</span>`);
+  // 第 2 列
+  add('lab', '當日主管');
+  person('主管', 'red', 'grid-column:2/4');
+  add('tag-red', '值班人員');
+  dutyCell();
+  add('tag-red', '火警值班');
+  person('火警1', 'blue'); person('火警2', 'blue');
+  // 第 3 列
+  add('lab', '車　輛');
+  FIRE_COLS.forEach(c => isStopped(c.v) ? add('veh stop', `${c.h}<small>報停</small>`) : add('veh', c.h));
+  add('veh amb', '91車'); add('veh amb', '92共'); add('veh out', '外　勤');
+  // 第 4–8 列
+  const rest = R.perSlot[sel].rest;
+  const restCell = k => { const d = add('rest'); if (rest[k]) d.appendChild(chip(rest[k], 'rest')); };
+  ROWS.forEach((row, ri) => {
+    add('lab', row);
+    FIRE_COLS.forEach(col => person(`${col.v}.${row}`, row === '帶隊官' ? 'red' : row === '司機' ? 'drv' : 'blue'));
+    if (ri < 2) { person(`91.${ri}`, 'blue'); person(`92.${ri}`, 'blue'); }
+    else if (ri === 2) { add(''); add(''); }
+    else if (ri === 3) add('rest-h', '休息時間', 'grid-column:6/8');
+    else { restCell(0); restCell(1); }
+    person(`外勤.${ri}`, 'blue');
+  });
+  // 第 9 列：公差
+  add('lab', '公　差');
+  [0, 1, 2, 3].forEach(i => person(`公差${i}`, 'blue'));
+  restCell(2); restCell(3);
+  person('公差4', 'blue');
+  // 第 10 列：備勤 ＋ 未分配
+  add('lab', '備　勤');
+  add('standby', [...R.onDuty].sort((a, b) => a - b).join('.'), 'grid-column:2/4');
+  const free = add('free drop', '<span class="hd">未分配</span>', 'grid-column:4/9');
+  free.dataset.pool = '1';
+  const freeIds = [...R.onDuty].filter(id => !used.has(id) && !rest.includes(id)).sort((a, b) => a - b);
+  freeIds.forEach(id => free.appendChild(chip(id, 'pool')));
+  if (!freeIds.length) free.insertAdjacentHTML('beforeend', '<span class="none">（全員已分配）</span>');
+
+  const tag = $('slotTag');
+  tag.textContent = mode === 'manual' ? '手動模式：編組固定，不會隨時段自動變動' : follow ? '' : `正在看 ${R.slots[sel]} 時段（非現在）`;
+  tag.className = mode === 'manual' || !follow ? 'off' : '';
+  document.querySelectorAll('#modeSw button').forEach(x => x.classList.toggle('on', x.dataset.m === mode));
+  $('bApply').style.display = mode === 'manual' ? 'none' : '';
+  $('bReset').textContent = mode === 'manual' ? '手動編組重設為目前時段的自動編組' : '清除此時段的調整';
+  $('slotSel').innerHTML = R.slots.map((l, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${l}${i === nowSlot() ? '（現在）' : ''}${overrides[i] ? ' ✎' : ''}</option>`).join('');
+}
+
+function chip(id, from) {
+  const s = document.createElement('span'); s.className = 'p'; s.textContent = nm(id);
+  s.dataset.id = id; s.dataset.from = from;
+  if (picked && picked.id === id && picked.from === from) s.classList.add('picked');
+  s.addEventListener('pointerdown', startDrag);
+  return s;
+}
+
+/* ============ 指派 ============ */
+const isCell = k => k && k !== 'pool' && k !== 'rest';
+function assign(src, toKey) {
+  const C = cells(sel);
+  if (mode === 'manual') {
+    const o = manual;
+    if (toKey === null) { if (isCell(src.from)) o[src.from] = ''; }
+    else if (!isCell(src.from)) o[toKey] = src.id;
+    else if (src.from !== toKey) { const other = o[toKey] || ''; o[toKey] = src.id; o[src.from] = other; }
+    picked = null; save(); render(); return;
+  }
+  const o = overrides[sel] = overrides[sel] || {};
+  if (toKey === null) { if (isCell(src.from)) o[src.from] = ''; }
+  else if (!isCell(src.from)) o[toKey] = src.id;
+  else if (src.from !== toKey) { const other = eff(sel, C[toKey]); o[toKey] = src.id; o[src.from] = other || ''; }
+  for (const k of Object.keys(o)) if (C[k] && (o[k] || null) === C[k].auto) delete o[k];
+  if (!Object.keys(o).length) delete overrides[sel];
+  picked = null; save(); render();
+}
+
+/* ============ 拖拉（滑鼠＋觸控） ============ */
+let drag = null;
+function startDrag(ev) {
+  ev.preventDefault();
+  const el = ev.currentTarget;
+  drag = { id: el.dataset.id, from: el.dataset.from, el, x: ev.clientX, y: ev.clientY, ghost: null, over: null };
+  window.addEventListener('pointermove', moveDrag);
+  window.addEventListener('pointerup', endDrag, { once: true });
+}
+function moveDrag(ev) {
+  if (!drag) return;
+  if (!drag.ghost && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) > 6) {
+    drag.ghost = document.createElement('div'); drag.ghost.className = 'ghost'; drag.ghost.textContent = nm(drag.id);
+    document.body.appendChild(drag.ghost); drag.el.classList.add('dragging');
+  }
+  if (!drag.ghost) return;
+  drag.ghost.style.left = ev.clientX + 'px'; drag.ghost.style.top = ev.clientY + 'px';
+  const t = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.drop');
+  if (drag.over && drag.over !== t) drag.over.classList.remove('over');
+  if (t) t.classList.add('over'); drag.over = t;
+}
+function endDrag() {
+  window.removeEventListener('pointermove', moveDrag);
+  const d = drag; drag = null; if (!d) return;
+  if (pendingRemote !== undefined) { d.ghost?.remove(); applyRemote(pendingRemote); return; }   // 拖拉期間別人改過：以雲端為準
+  if (d.ghost) {
+    d.ghost.remove(); d.el.classList.remove('dragging'); if (d.over) d.over.classList.remove('over');
+    if (d.over?.dataset.key) assign(d, d.over.dataset.key);
+    else if (d.over?.dataset.pool) assign(d, null);
+    return;
+  }
+  // 點選模式（手機）：先點人、再點格子或另一個人
+  if (picked && !(picked.id === d.id && picked.from === d.from)) {
+    if (isCell(d.from)) assign(picked, d.from);
+    else { picked = { id: d.id, from: d.from }; render(); }
+    return;
+  }
+  picked = picked ? null : { id: d.id, from: d.from }; render();
+}
+$('board').addEventListener('click', ev => {
+  if (!picked || ev.target.closest('.p')) return;
+  const t = ev.target.closest('.drop'); if (!t) return;
+  if (t.dataset.key) assign(picked, t.dataset.key); else if (t.dataset.pool) assign(picked, null);
+});
+
+/* ============ 選單 ============ */
+$('gear').onclick = () => $('menu').classList.toggle('open');
+/* 重新整理：清掉目前勤務表與所有手動調整，回到上傳畫面 */
+$('reload').onclick = () => {
+  if (R && !confirm('要清除目前的編組與所有手動調整，重新上傳勤務表嗎？')) return;
+  R = null; overrides = {}; picked = null; follow = true; mode = 'auto'; manual = {};
+  save();                                  // 本機與雲端一起清空，其他人畫面也會回到上傳畫面
+  $('menu').classList.remove('open'); showEmpty();
+};
+$('board').addEventListener('pointerdown', () => $('menu').classList.remove('open'));
+$('slotSel').onchange = e => { sel = +e.target.value; follow = sel === nowSlot(); render(); };
+$('bNow').onclick = () => { follow = true; render(); };
+/* 手動編組＝把目前時段畫面上的編組整份複製下來，之後只靠拖拉改 */
+const snapshot = () => { const C = cells(sel); manual = {}; for (const c of Object.values(C)) { const id = (overrides[sel] && overrides[sel][c.key] !== undefined) ? overrides[sel][c.key] : c.auto; if (id) manual[c.key] = id; } };
+$('bReset').onclick = () => { if (mode === 'manual') snapshot(); else delete overrides[sel]; save(); render(); };
+document.querySelectorAll('#modeSw button').forEach(x => x.onclick = () => {
+  if (!R || x.dataset.m === mode) return;
+  if (x.dataset.m === 'manual') { if (follow) sel = nowSlot(); snapshot(); }
+  mode = x.dataset.m; picked = null; save(); render();
+});
+$('bApply').onclick = () => { const o = overrides[sel] || {}; for (let i = sel + 1; i < 24; i++) overrides[i] = { ...(overrides[i] || {}), ...o }; save(); render(); };
+document.querySelectorAll('.file').forEach(inp => inp.addEventListener('change', async ev => {
+  const f = ev.target.files[0]; if (!f) return;
+  try { await openWorkbook(await f.arrayBuffer()); } catch (e) { alert('讀取失敗：' + e.message); console.error(e); }
+  ev.target.value = ''; $('menu').classList.remove('open');
+}));
+
+/* ============ 儲存：本機快取＋Firebase 多人同步 ============
+   - 編組資料存在 Firebase「boards/<編組代碼>」，代碼只放在網址 # 後面，不會進 GitHub。
+   - 有人上傳或拖拉 → 寫入雲端 → 其他人畫面幾秒內更新（最後寫入者為準）。
+   - 未設定 Firebase（firebase-config.js 為 null）時，只存在這台裝置。 */
+const KEY = 'wuri-board';
+const CLIENT = Math.random().toString(36).slice(2);
+let cloud = null, pendingRemote = undefined;
+const pack = () => R ? JSON.stringify({ R: { ...R, onDuty: [...R.onDuty] }, overrides, mode, manual }) : null;
+function unpack(json) {
+  const d = json ? JSON.parse(json) : null;
+  if (!d) { R = null; overrides = {}; mode = 'auto'; manual = {}; return; }
+  R = d.R; R.onDuty = new Set(R.onDuty); overrides = d.overrides || {}; mode = d.mode || 'auto'; manual = d.manual || {};
+}
+function save() {
+  const json = pack();
+  if (json) localStorage.setItem(KEY, json); else localStorage.removeItem(KEY);
+  if (cloud) cloud.set(json ? { json, by: CLIENT, at: firebase.database.ServerValue.TIMESTAMP } : null).catch(e => netState('寫入失敗：' + e.message, 'bad'));
+}
+function restore() { try { unpack(localStorage.getItem(KEY)); } catch { } }
+function showEmpty() { $('board').innerHTML = ''; $('slotTag').textContent = ''; $('empty').style.display = 'flex'; }
+function applyRemote(json) {
+  if (drag) { pendingRemote = json; return; }       // 拖拉中先不換畫面，放開後再套用
+  pendingRemote = undefined;
+  if (json === pack()) return;
+  unpack(json); picked = null;
+  if (json) localStorage.setItem(KEY, json); else localStorage.removeItem(KEY);
+  if (R) render(); else showEmpty();
+}
+function netState(text, cls) { const n = $('net'); n.textContent = text; n.className = cls || ''; }
+function boardId() { return (location.hash.match(/b=([A-Za-z0-9_-]{20,})/) || [])[1] || null; }
+function newBoard() {
+  const a = crypto.getRandomValues(new Uint8Array(18));
+  location.hash = 'b=' + btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  location.reload();
+}
+function cloudInit() {
+  if (!window.FIREBASE_CONFIG || !window.firebase) { netState('僅本機（未連線同步）', 'local'); return; }
+  const id = boardId();
+  if (!id) {
+    $('empty').innerHTML = '<div>請使用分隊提供的完整連結開啟編組表</div><div style="font-size:14px;color:#94a3b8">（連結最後會有 #b=… 的編組代碼）</div><button id="bNew">建立新的編組表</button>';
+    $('empty').style.display = 'flex'; $('bNew').onclick = newBoard;
+    return false;
+  }
+  firebase.initializeApp(window.FIREBASE_CONFIG);
+  const db = firebase.database();
+  cloud = db.ref('boards/' + id);
+  db.ref('.info/connected').on('value', s => netState(s.val() ? '已同步' : '離線中（恢復連線後自動同步）', s.val() ? 'ok' : 'bad'));
+  cloud.on('value', s => { const v = s.val(); applyRemote(v ? v.json : null); }, e => netState('無法讀取：' + e.message, 'bad'));
+  return true;
+}
+async function openWorkbook(buf) {
+  const prevDate = R && R.date;
+  R = parseRoster(XLSX.read(buf, { type: 'array' }));
+  if (R.date !== prevDate) { overrides = {}; manual = {}; mode = 'auto'; }
+  else if (mode === 'manual') snapshot();
+  follow = true; save(); render();
+  if (R.warnings.length) alert('讀檔提醒：\n' + [...new Set(R.warnings)].join('\n'));
+}
+window.openWorkbook = openWorkbook;
+
+restore();
+if (cloudInit() !== false) render();
+setInterval(() => {
+  const c = $('clock'); if (c) c.textContent = new Date().toTimeString().slice(0, 5);
+  if (R && follow && sel !== nowSlot() && !drag) render();
+}, 15000);
+</script>
+</body>
+</html>
