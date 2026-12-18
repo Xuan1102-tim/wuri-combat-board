@@ -258,10 +258,17 @@ function cells(s) {
     const h = holes()[0]; if (!h || !src || !src.auto || count11() >= 5) return;
     h.auto = src.auto; h.mini = label; h.noClash = true; h.moved = true; src.auto = null;
   };
-  const fillRear = () => { if (isStopped('35')) pull(seat('35', '司機'), '35車報停調入'); REAR.forEach(r => pull(seat('51', r), '51車調入')); };
+  // 35 車報停：整組人員都可補 11 車（司機優先，再來帶隊官、其他座位），之後才拉 51 車後座
+  const ORDER35 = ['司機', '帶隊官', '瞄子手', '副瞄子手', '搜救手'];
+  const fillRear = () => {
+    if (isStopped('35')) ORDER35.forEach(r => pull(seat('35', r), '35車報停調入'));
+    REAR.forEach(r => pull(seat('51', r), '51車調入'));
+  };
   fillRear();
   // 後座原本沒人可改開車時：由剛補進後座的人改開車，再補一次後座
   if (!drv11.auto) { fillDriver(); fillRear(); }
+  // 35 車報停：沒被拉去 11 車的 35 車人員不再掛在報停車上，改列「未分配」
+  if (isStopped('35')) ROWS.forEach(r => { seat('35', r).auto = null; });
   for (const st of seats) {
     const isCmd = st.col === '11' && st.row === '帶隊官';
     put(`${st.col}.${st.row}`, st.auto, { mini: st.mini, veh: st.col, noClash: st.noClash, autoOnlyMini: isCmd || st.moved });
