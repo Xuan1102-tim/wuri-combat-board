@@ -279,6 +279,8 @@ function eff(s, c) {
 function render() {
   if (!R) return;
   $('empty').style.display = 'none';
+  // 手動模式不分時段：編組固定，休息、衝突一律以「現在」檢查，避免和選到的其他時段混在一起
+  if (mode === 'manual') { follow = true; sel = nowSlot(); }
   if (follow) sel = nowSlot();
   const C = cells(sel), b = $('board'); b.innerHTML = '';
   const used = new Set(Object.values(C).map(c => eff(sel, c)).filter(Boolean));
@@ -353,7 +355,10 @@ function render() {
   document.querySelectorAll('#modeSw button').forEach(x => x.classList.toggle('on', x.dataset.m === mode));
   $('bApply').style.display = mode === 'manual' ? 'none' : '';
   $('bReset').textContent = mode === 'manual' ? '手動編組重設為目前時段的自動編組' : '清除此時段的調整';
-  $('slotSel').innerHTML = R.slots.map((l, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${l}${i === nowSlot() ? '（現在）' : ''}${overrides[i] ? ' ✎' : ''}</option>`).join('');
+  $('slotSel').disabled = $('bNow').disabled = mode === 'manual';
+  $('bNow').style.display = mode === 'manual' ? 'none' : '';
+  if (mode === 'manual') $('slotSel').innerHTML = '<option>手動模式不分時段（切回自動才能選時段）</option>';
+  else $('slotSel').innerHTML = R.slots.map((l, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${l}${i === nowSlot() ? '（現在）' : ''}${overrides[i] ? ' ✎' : ''}</option>`).join('');
 }
 
 function chip(id, from) {
@@ -446,7 +451,7 @@ const snapshot = () => { const C = cells(sel); manual = {}; for (const c of Obje
 $('bReset').onclick = () => { if (mode === 'manual') snapshot(); else delete overrides[sel]; save(); render(); };
 document.querySelectorAll('#modeSw button').forEach(x => x.onclick = () => {
   if (!R || x.dataset.m === mode) return;
-  if (x.dataset.m === 'manual') { if (follow) sel = nowSlot(); snapshot(); }
+  if (x.dataset.m === 'manual') { follow = true; sel = nowSlot(); snapshot(); }   // 以現在時段的編組為起點
   mode = x.dataset.m; picked = null; save(); render();
 });
 $('bApply').onclick = () => { const o = overrides[sel] || {}; for (let i = sel + 1; i < 24; i++) overrides[i] = { ...(overrides[i] || {}), ...o }; save(); render(); };
@@ -518,6 +523,8 @@ window.openWorkbook = openWorkbook;
 
 restore();
 if (cloudInit() !== false) render();
+// 在同一分頁貼上另一個編組連結時，只有 # 後面改變、頁面不會重新載入 → 主動重新載入以連上該編組
+window.addEventListener('hashchange', () => location.reload());
 setInterval(() => {
   const c = $('clock'); if (c) c.textContent = new Date().toTimeString().slice(0, 5);
   if (R && follow && sel !== nowSlot() && !drag) render();
