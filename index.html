@@ -191,21 +191,17 @@ function cells(s) {
   put('主管', leader || String(cadre[0] || ''));
   put('值班', p.duty[0]);
   put('值班2', p.duty[1]);
-  // 火警值班此時段出外勤（例如大隊公差）→ 由當時段值班人員代理；
-  // 值班人員已是另一位火值 → 這格留白；值班人員也在外勤或無值班 → 維持原人（黃色提醒）
+  // 火警值班：兩位都不在（外勤、休息或請假）時，才由當時段值班人員擔任火警值班；
+  // 只有一位不在 → 維持原排。值班人員自己也不在 → 維持原排。
   const outIds = new Set(outsideAt(s).map(o => o.id));
+  const away = id => outIds.has(id) || p.rest.includes(id) || !!R.leave[id];
   const fw = [R.fireWatch[0] || null, R.fireWatch[1] || null];
   const duty = p.duty[0];
-  fw.forEach((id, i) => {
-    let auto = id, mini = '';
-    if (id && outIds.has(id) && duty && !outIds.has(duty)) {
-      if (!fw.includes(duty)) {
-        auto = duty; mini = `代理 ${id}號 ${nm(id)}`;
-        fw[i] = duty;                    // 避免兩位火值都換成同一位值班人員
-      } else auto = null;                // 值班人員已是另一位火值：出公差的這格留白
-    }
-    put(`火警${i + 1}`, auto, { mini, autoOnlyMini: true });
-  });
+  const listed = fw.filter(Boolean);
+  if (listed.length && listed.every(away) && duty && !away(duty)) {
+    put('火警1', duty, { mini: `值班代理（${listed.join('、')}號不在）`, autoOnlyMini: true });
+    put('火警2', null);
+  } else fw.forEach((id, i) => put(`火警${i + 1}`, id));
   // ---- 11 車帶隊官（指揮官）----
   const cmd = pickCommander(s, leader, cadre.map(String));
 
@@ -243,17 +239,29 @@ function cells(s) {
     const sub = crew.find(id => !used.has(id) && !blockReason(id, s, st.col));
     if (sub) { st.auto = sub; used.add(sub); }
   }
-  // 第三輪（11 車補滿 5 人）：不滿 5 人時，先把 51 車後座拉到 11 車後座；
-  // 還不夠且 35 車報停，再把 35 車司機拉過來。35 車沒報停就不動 35 車司機。
   const seat = (col, row) => seats.find(x => x.col === col && x.row === row);
+  // 第三輪（11 車一定要有司機）：司機空著 → 由 11 車原本排在後座的人改開車（依瞄子手、副瞄子手、搜救手順序），
+  // 原本後座都不在時，才用目前坐在後座的其他人。空出來的後座交給第四輪補。
+  const drv11 = seat('11', '司機');
+  const fillDriver = () => {
+    if (drv11.auto) return;
+    const rear = REAR.map(r => seat('11', r)).filter(x => x.auto);
+    const src = rear.find(x => x.auto === x.base) || rear[0];
+    if (src) { drv11.auto = src.auto; drv11.mini = src.moved ? `${src.mini}・開車` : `後座改開車（原${src.row}）`; drv11.moved = true; drv11.noClash = src.noClash; src.auto = null; }
+  };
+  fillDriver();
+  // 第四輪（11 車補滿 5 人）：不滿 5 人時，35 車報停 → 先把 35 車司機拉到 11 車後座；
+  // 還不夠再拉 51 車後座。35 車沒報停就不動 35 車司機。
   const holes = () => REAR.map(r => seat('11', r)).filter(x => !x.auto);
   const count11 = () => ROWS.filter(r => seat('11', r).auto).length;
   const pull = (src, label) => {
     const h = holes()[0]; if (!h || !src || !src.auto || count11() >= 5) return;
     h.auto = src.auto; h.mini = label; h.noClash = true; h.moved = true; src.auto = null;
   };
-  REAR.forEach(r => pull(seat('51', r), '51車調入'));
-  if (isStopped('35')) pull(seat('35', '司機'), '35車報停調入');
+  const fillRear = () => { if (isStopped('35')) pull(seat('35', '司機'), '35車報停調入'); REAR.forEach(r => pull(seat('51', r), '51車調入')); };
+  fillRear();
+  // 後座原本沒人可改開車時：由剛補進後座的人改開車，再補一次後座
+  if (!drv11.auto) { fillDriver(); fillRear(); }
   for (const st of seats) {
     const isCmd = st.col === '11' && st.row === '帶隊官';
     put(`${st.col}.${st.row}`, st.auto, { mini: st.mini, veh: st.col, noClash: st.noClash, autoOnlyMini: isCmd || st.moved });
