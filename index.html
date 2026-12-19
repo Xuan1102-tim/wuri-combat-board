@@ -65,16 +65,13 @@
     box-shadow:0 10px 24px rgba(0,0,0,.35)}
 
   /* ---- 選單（右下角 ⚙） ---- */
-  #modeSw{position:fixed;right:150px;bottom:12px;height:30px;display:flex;border-radius:15px;overflow:hidden;z-index:20;
+  #modeSw{position:fixed;right:50px;bottom:12px;height:30px;display:flex;border-radius:15px;overflow:hidden;z-index:20;
     background:#1e293b;box-shadow:0 2px 6px rgba(0,0,0,.3);opacity:.9}
   #modeSw button{border:0;background:transparent;color:#94a3b8;font:13px "Microsoft JhengHei",sans-serif;padding:0 12px;cursor:pointer}
   #modeSw button.on{background:#2563eb;color:#fff;font-weight:700}
   #modeSw button[data-m=manual].on{background:#f97316}
   .veh.stop{background:#94a3b8 !important;color:#fff;flex-direction:column;line-height:1.05}
   .veh.stop small{font-size:.5em;background:#dc2626;border-radius:4px;padding:0 6px}
-  #reload{position:fixed;right:50px;bottom:12px;height:30px;padding:0 12px;border-radius:15px;border:0;z-index:20;
-    background:#1e293b;color:#e2e8f0;font:13px "Microsoft JhengHei",sans-serif;cursor:pointer;opacity:.8;box-shadow:0 2px 6px rgba(0,0,0,.3)}
-  #reload:hover{opacity:1;background:#f97316;color:#fff}
   #gear{position:fixed;right:12px;bottom:12px;width:30px;height:30px;border-radius:50%;border:0;z-index:20;
     background:#1e293b;color:#e2e8f0;font-size:15px;cursor:pointer;opacity:.8;box-shadow:0 2px 6px rgba(0,0,0,.3)}
   #gear:hover{opacity:1}
@@ -94,9 +91,32 @@
   #empty label{background:#f97316;color:#fff;padding:14px 28px;border-radius:12px;cursor:pointer;font-weight:800}
   #empty input{display:none}
   #empty button{background:#334155;color:#e2e8f0;border:0;padding:10px 22px;border-radius:10px;font:inherit;font-size:15px;cursor:pointer}
-  #net{position:fixed;right:250px;bottom:18px;font-size:12px;color:#94a3b8;z-index:20;pointer-events:none}
+  #net{position:fixed;right:160px;bottom:18px;font-size:12px;color:#94a3b8;z-index:20;pointer-events:none}
   #net::before{content:"●";margin-right:4px}
   #net.ok{color:#16a34a} #net.bad{color:#dc2626;font-weight:700} #net.local{color:#94a3b8}
+
+  /* ---- 人員管理 ---- */
+  #crew{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:rgba(15,23,42,.6);padding:12px}
+  #crew.open{display:flex}
+  #crew .box{background:#fff;border-radius:14px;width:min(560px,100%);max-height:100%;display:flex;flex-direction:column;
+    overflow:hidden;font-size:16px;box-shadow:0 16px 40px rgba(0,0,0,.4)}
+  #crew header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:#1e3a8a;color:#fff;font-weight:800;font-size:18px}
+  #crew header button{border:0;background:transparent;color:#fff;font-size:20px;cursor:pointer;padding:4px 10px}
+  #crew form{display:flex;gap:8px;padding:12px 16px 6px}
+  #crew input{font:inherit;border:1px solid #cbd5e1;border-radius:8px;padding:7px 10px;min-width:0;width:100%}
+  #crew form input:first-child{flex:0 0 84px}
+  #crew .box button.act{font:inherit;font-size:14px;border:1px solid #cbd5e1;background:#f8fafc;border-radius:8px;padding:7px 12px;cursor:pointer;white-space:nowrap}
+  #crew .box button.add{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700}
+  #crew .box button.del{color:#dc2626;border-color:#fca5a5}
+  #crew .tip{padding:0 16px 10px;font-size:13px;color:#64748b;line-height:1.5}
+  #crew .msg{padding:0 16px 8px;font-size:14px;color:#dc2626;font-weight:700}
+  #crew .msg:empty{display:none}
+  #crewList{overflow:auto;padding:0 16px 14px;border-top:1px solid #e2e8f0}
+  #crewList .row{display:grid;grid-template-columns:38px 1fr 120px auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #f1f5f9}
+  #crewList .no{font-weight:800;color:#1d4ed8;text-align:right;font-variant-numeric:tabular-nums}
+  #crewList .st{font-size:13px;color:#64748b}
+  #crewList .st.chg{color:#c2410c;font-weight:700}
+  #crewList .gone input{text-decoration:line-through;color:#94a3b8;background:#f8fafc}
 </style>
 </head>
 <body>
@@ -104,7 +124,6 @@
 <div id="slotTag"></div>
 <div id="net"></div>
 <div id="modeSw" title="自動：依勤務表與時段自動編組；手動：編組固定，只靠拖拉調整"><button data-m="auto">自動</button><button data-m="manual">手動</button></div>
-<button id="reload" title="清除目前勤務表與調整，重新上傳">⟳ 重新整理</button>
 <button id="gear" title="設定">⚙</button>
 <div id="menu">
   <b>時段</b>
@@ -114,8 +133,17 @@
   <button id="bReset">清除此時段的調整</button>
   <b>勤務表</b>
   <label>重新上傳勤務表<input type="file" class="file" accept=".xlsx,.xls"></label>
+  <b>人員</b>
+  <button id="bCrew">人員管理（改名、新增、刪除）</button>
   <div class="tip">拖人名到格子即可安排；格子互拖＝對調；拖回「未分配」＝移出。<br>手機也可先點人名、再點格子。</div>
 </div>
+<div id="crew"><div class="box" role="dialog" aria-label="人員管理">
+  <header>人員管理<button id="crewClose" aria-label="關閉">✕</button></header>
+  <form id="crewAdd" autocomplete="off"><input id="crewNo" inputmode="numeric" maxlength="3" placeholder="編號" aria-label="編號"><input id="crewName" maxlength="12" placeholder="姓名" aria-label="姓名"><button class="act add">新增</button></form>
+  <div class="msg" id="crewMsg"></div>
+  <div class="tip">直接改姓名欄，就由新的人接手該編號的所有勤務。新增的人會出現在「未分配」。<br>修改會保留到之後每天的勤務表，大家的畫面同步更新。</div>
+  <div id="crewList"></div>
+</div></div>
 <div id="empty"><div>請上傳今日勤務表</div><label>選擇 xlsx 檔<input type="file" class="file" accept=".xlsx,.xls"></label></div>
 
 <script>
@@ -126,6 +154,7 @@ const ROLE_ROW = r => /帶隊|指揮/.test(r) ? '帶隊官' : /駕駛|司機/.te
   : /瞄子|操作|安全管制/.test(r) ? '瞄子手' : /搜救/.test(r) ? '搜救手' : null;
 
 let R = null, overrides = {}, sel = 0, follow = true, picked = null;
+let RAW = null, crew = {};        // RAW＝勤務表原始內容；crew＝人員管理的修改；R＝兩者合併後的結果（畫面只看 R）
 let mode = 'auto', manual = {};   // 手動／自動模式、手動模式的固定編組
 const $ = id => document.getElementById(id);
 const nm = id => (R.people[id] || {}).name || id;
@@ -138,6 +167,37 @@ function rosterDateText() {
   const y = +m[1] < 1911 ? +m[1] + 1911 : +m[1];
   const d = new Date(y, +m[2] - 1, +m[3]);
   return `${y}年${+m[2]}月${+m[3]}日　星期${'日一二三四五六'[d.getDay()]}`;
+}
+
+/* ============ 人員管理 ============
+   crew[編號] = { add:true, name }          手動新增的人（視為在勤）
+              | { was, name?, del? }        勤務表上的人：改名／刪除；was＝修改當時勤務表上的姓名
+   勤務表上該編號換成別的名字時（例如編號重新分配），舊的修改自動失效，以勤務表為準。 */
+const sameName = (a, b) => String(a).replace(/\s/g, '') === String(b).replace(/\s/g, '');
+const crewEdit = id => { const e = crew[id], p = RAW.people[id]; return e && (e.add ? !p : p && sameName(p.name, e.was)) ? e : null; };
+function applyCrew() {
+  if (!RAW) { R = null; return; }
+  const people = { ...RAW.people }, onDuty = new Set(RAW.onDuty), leave = { ...RAW.leave }, gone = {};
+  for (const id of Object.keys(crew)) {
+    const e = crewEdit(id); if (!e) continue;
+    if (e.add) { people[id] = { id, name: e.name, team: '' }; if (!leave[id]) onDuty.add(id); }
+    else if (e.del) { gone[id] = true; delete people[id]; onDuty.delete(id); leave[id] = '已從名單刪除'; }
+    else if (e.name) people[id] = { ...people[id], name: e.name };
+  }
+  const keep = id => !gone[id], blank = id => gone[id] ? null : id;   // 救護、公差的順序有意義 → 留空位不遞補
+  R = { ...RAW, people, onDuty, leave, gone,
+    perSlot: RAW.perSlot.map(p => ({ ...p, duty: p.duty.filter(keep), rest: p.rest.filter(keep), a91: p.a91.map(blank), a92: p.a92.map(blank) })),
+    vehicles: RAW.vehicles.map(v => ({ ...v, pos: v.pos.map(x => ({ ...x, base: blank(x.base) })) })),
+    errand: RAW.errand.map(blank),
+    outside: (RAW.outside || []).map(l => l.filter(o => keep(o.id))) };   // fireWatch 保留原編號，由 cells() 判斷「不在」
+}
+/* 刪除後，手動排過的格子也一併移除此人 */
+function dropAssigned(id) {
+  for (const s of Object.keys(overrides)) {
+    for (const k of Object.keys(overrides[s])) if (overrides[s][k] === id) delete overrides[s][k];
+    if (!Object.keys(overrides[s]).length) delete overrides[s];
+  }
+  for (const k of Object.keys(manual)) if (manual[k] === id) delete manual[k];
 }
 
 const outsideAt = s => (R.outside && R.outside[s]) || [];
@@ -201,7 +261,7 @@ function cells(s) {
   if (listed.length && listed.every(away) && duty && !away(duty)) {
     put('火警1', duty, { mini: `值班代理（${listed.join('、')}號不在）`, autoOnlyMini: true });
     put('火警2', null);
-  } else fw.forEach((id, i) => put(`火警${i + 1}`, id));
+  } else fw.forEach((id, i) => put(`火警${i + 1}`, R.gone[id] ? null : id));
   // ---- 11 車帶隊官（指揮官）----
   const cmd = pickCommander(s, leader, cadre.map(String));
 
@@ -451,13 +511,6 @@ $('board').addEventListener('click', ev => {
 
 /* ============ 選單 ============ */
 $('gear').onclick = () => $('menu').classList.toggle('open');
-/* 重新整理：清掉目前勤務表與所有手動調整，回到上傳畫面 */
-$('reload').onclick = () => {
-  if (R && !confirm('要清除目前的編組與所有手動調整，重新上傳勤務表嗎？')) return;
-  R = null; overrides = {}; picked = null; follow = true; mode = 'auto'; manual = {};
-  save();                                  // 本機與雲端一起清空，其他人畫面也會回到上傳畫面
-  $('menu').classList.remove('open'); showEmpty();
-};
 $('board').addEventListener('pointerdown', () => $('menu').classList.remove('open'));
 $('slotSel').onchange = e => { sel = +e.target.value; follow = sel === nowSlot(); render(); };
 $('bNow').onclick = () => { follow = true; render(); };
@@ -476,6 +529,80 @@ document.querySelectorAll('.file').forEach(inp => inp.addEventListener('change',
   ev.target.value = ''; $('menu').classList.remove('open');
 }));
 
+/* ============ 人員管理畫面 ============ */
+let crewStale = false;
+const crewMsg = t => { $('crewMsg').textContent = t || ''; };
+const closeCrew = () => $('crew').classList.remove('open');
+function commitCrew() { applyCrew(); picked = null; save(); render(); renderCrew(true); }
+/* 同名的人會讓看板分不清是誰 → 先確認 */
+const nameOk = (id, name) => {
+  const dup = Object.values(R.people).find(x => x.id !== id && sameName(x.name, name));
+  return !dup || confirm(`${dup.id} 號也叫「${dup.name}」，看板上會出現兩個相同姓名。確定要使用嗎？`);
+};
+function renderCrew(force) {
+  if (!$('crew').classList.contains('open') || !R) return;
+  const list = $('crewList');
+  if (!force && list.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') { crewStale = true; return; }   // 正在打字：先不重畫
+  crewStale = false;
+  const top = list.scrollTop; list.innerHTML = '';
+  const ids = [...new Set([...Object.keys(RAW.people), ...Object.keys(R.people)])].sort((a, b) => a - b);
+  for (const id of ids) {
+    const e = crewEdit(id) || {}, gone = !!e.del;
+    const row = document.createElement('div'); row.className = 'row' + (gone ? ' gone' : ''); row.dataset.id = id;
+    const no = document.createElement('span'); no.className = 'no'; no.textContent = id;
+    const inp = document.createElement('input'); inp.value = e.name || RAW.people[id].name; inp.maxLength = 12; inp.disabled = gone; inp.setAttribute('aria-label', `${id} 號姓名`);
+    inp.onchange = () => renameCrew(id, inp.value.trim());
+    inp.onkeydown = ev => { if (ev.key === 'Enter' && !ev.isComposing) inp.blur(); };
+    const st = document.createElement('span'); st.className = 'st' + (e.add || e.name || gone ? ' chg' : '');
+    st.textContent = gone ? '已刪除' : e.add ? '手動新增' : e.name ? `原：${RAW.people[id].name}` : R.leave[id] || (R.onDuty.has(id) ? '在勤' : '未在勤');
+    const btn = document.createElement('button'); btn.className = 'act' + (gone ? '' : ' del'); btn.textContent = gone ? '復原' : '刪除';
+    btn.onclick = () => gone ? undeleteCrew(id) : deleteCrew(id);
+    row.append(no, inp, st, btn); list.appendChild(row);
+  }
+  list.scrollTop = top;
+}
+function renameCrew(id, name) {
+  crewMsg('');
+  const p = RAW.people[id], e = crewEdit(id);
+  if (!p && !e) { renderCrew(true); return; }                  // 編輯期間已被別人刪除
+  if (!name && !p) { crewMsg('姓名不能空白。'); renderCrew(true); return; }
+  if (name && !nameOk(id, name)) { renderCrew(true); return; }
+  if (e && e.add) crew[id] = { add: true, name };
+  else if (!name || sameName(name, p.name)) delete crew[id];   // 清空或改回原名＝取消改名
+  else crew[id] = { was: p.name, name };
+  commitCrew();
+}
+function deleteCrew(id) {
+  crewMsg('');
+  const e = crewEdit(id);
+  if (!confirm(`要刪除 ${id} 號「${nm(id)}」嗎？此人會從所有時段的編組移除。${e && e.add ? '' : '之後可以按「復原」加回來。'}`)) return;
+  if (e && e.add) delete crew[id]; else crew[id] = { was: RAW.people[id].name, ...(e && e.name ? { name: e.name } : {}), del: true };
+  dropAssigned(id); commitCrew();
+}
+function undeleteCrew(id) {
+  crewMsg('');
+  const e = crewEdit(id); if (!e) return;
+  if (e.name) crew[id] = { was: e.was, name: e.name }; else delete crew[id];
+  commitCrew();
+}
+$('bCrew').onclick = () => { $('menu').classList.remove('open'); if (!R) return; crewMsg(''); $('crew').classList.add('open'); renderCrew(true); };
+$('crewClose').onclick = closeCrew;
+$('crew').addEventListener('pointerdown', ev => { if (ev.target === $('crew')) closeCrew(); });
+$('crewList').addEventListener('focusout', () => setTimeout(() => { if (crewStale) renderCrew(); }, 200));
+$('crewAdd').onsubmit = ev => {
+  ev.preventDefault();
+  const no = $('crewNo').value.trim(), name = $('crewName').value.trim();
+  if (!/^\d{1,3}$/.test(no) || !+no) return crewMsg('請輸入 1 到 3 位數字的編號。');
+  if (!name) return crewMsg('請輸入姓名。');
+  const id = String(+no);
+  if (R.gone[id]) return crewMsg(`${id} 號在名單中已刪除，請在下方按「復原」，再改姓名。`);
+  if (R.people[id]) return crewMsg(`${id} 號已經是「${nm(id)}」，要換人請直接改下方的姓名。`);
+  if (!nameOk(id, name)) return;
+  crew[id] = { add: true, name }; crewMsg('');
+  $('crewNo').value = $('crewName').value = ''; commitCrew();
+  $('crewList').querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: 'center' });
+};
+
 /* ============ 儲存：本機快取＋Firebase 多人同步 ============
    - 編組資料存在 Firebase「boards/<編組代碼>」，代碼只放在網址 # 後面，不會進 GitHub。
    - 有人上傳或拖拉 → 寫入雲端 → 其他人畫面幾秒內更新（最後寫入者為準）。
@@ -483,11 +610,12 @@ document.querySelectorAll('.file').forEach(inp => inp.addEventListener('change',
 const KEY = 'wuri-board';
 const CLIENT = Math.random().toString(36).slice(2);
 let cloud = null, pendingRemote = undefined;
-const pack = () => R ? JSON.stringify({ R: { ...R, onDuty: [...R.onDuty] }, overrides, mode, manual }) : null;
+const pack = () => R ? JSON.stringify({ R: { ...RAW, onDuty: [...RAW.onDuty] }, overrides, mode, manual, crew }) : null;
 function unpack(json) {
   const d = json ? JSON.parse(json) : null;
-  if (!d) { R = null; overrides = {}; mode = 'auto'; manual = {}; return; }
-  R = d.R; R.onDuty = new Set(R.onDuty); overrides = d.overrides || {}; mode = d.mode || 'auto'; manual = d.manual || {};
+  if (!d) { RAW = R = null; overrides = {}; mode = 'auto'; manual = {}; crew = {}; return; }
+  RAW = d.R; RAW.onDuty = new Set(RAW.onDuty); overrides = d.overrides || {}; mode = d.mode || 'auto'; manual = d.manual || {}; crew = d.crew || {};
+  applyCrew();
 }
 function save() {
   const json = pack();
@@ -502,7 +630,7 @@ function applyRemote(json) {
   if (json === pack()) return;
   unpack(json); picked = null;
   if (json) localStorage.setItem(KEY, json); else localStorage.removeItem(KEY);
-  if (R) render(); else showEmpty();
+  if (R) { render(); renderCrew(); } else { closeCrew(); showEmpty(); }
 }
 function netState(text, cls) { const n = $('net'); n.textContent = text; n.className = cls || ''; }
 function boardId() { return (location.hash.match(/b=([A-Za-z0-9_-]{20,})/) || [])[1] || null; }
@@ -528,11 +656,16 @@ function cloudInit() {
 }
 async function openWorkbook(buf) {
   const prevDate = R && R.date;
-  R = parseRoster(XLSX.read(buf, { type: 'array' }));
+  RAW = parseRoster(XLSX.read(buf, { type: 'array' }));
+  for (const id of Object.keys(crew)) if (RAW.people[id] && !crewEdit(id)) delete crew[id];   // 勤務表已更新此編號 → 舊修改失效
+  applyCrew();
   if (R.date !== prevDate) { overrides = {}; manual = {}; mode = 'auto'; }
   else if (mode === 'manual') snapshot();
   follow = true; save(); render();
-  if (R.warnings.length) alert('讀檔提醒：\n' + [...new Set(R.warnings)].join('\n'));
+  const missing = Object.keys(R.gone).filter(id => RAW.onDuty.has(id))
+    .map(id => `${id} 號${RAW.people[id].name}今日在勤，但已在「人員管理」刪除，不會排入編組；要恢復請到 ⚙ → 人員管理按「復原」。`);
+  const tips = [...new Set([...missing, ...R.warnings])];
+  if (tips.length) alert('讀檔提醒：\n' + tips.join('\n'));
 }
 window.openWorkbook = openWorkbook;
 
