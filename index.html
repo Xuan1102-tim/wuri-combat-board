@@ -141,7 +141,7 @@
   <header>人員管理<button id="crewClose" aria-label="關閉">✕</button></header>
   <form id="crewAdd" autocomplete="off"><input id="crewNo" inputmode="numeric" maxlength="3" placeholder="編號" aria-label="編號"><input id="crewName" maxlength="12" placeholder="姓名" aria-label="姓名"><button class="act add">新增</button></form>
   <div class="msg" id="crewMsg"></div>
-  <div class="tip">直接改姓名欄，就由新的人接手該編號的所有勤務。新增的人會出現在「未分配」。<br>修改會保留到之後每天的勤務表，大家的畫面同步更新。</div>
+  <div class="tip">直接改姓名欄，就由新的人接手該編號的所有勤務。新增的人會出現在「未分配」。<br>只列今日在勤同仁。休假同仁臨時來上班，輸入編號按新增即可（只算今天）。</div>
   <div id="crewList"></div>
 </div></div>
 <div id="empty"><div>請上傳今日勤務表</div><label>選擇 xlsx 檔<input type="file" class="file" accept=".xlsx,.xls"></label></div>
@@ -171,7 +171,8 @@ function rosterDateText() {
 
 /* ============ 人員管理 ============
    crew[編號] = { add:true, name }          手動新增的人（視為在勤）
-              | { was, name?, del? }        勤務表上的人：改名／刪除；was＝修改當時勤務表上的姓名
+              | { was, name?, del?, on? }   勤務表上的人：改名／刪除；was＝修改當時勤務表上的姓名
+                                            on＝勤務表日期：當日未在勤的人臨時加入，只在那一天有效
    勤務表上該編號換成別的名字時（例如編號重新分配），舊的修改自動失效，以勤務表為準。 */
 const sameName = (a, b) => String(a).replace(/\s/g, '') === String(b).replace(/\s/g, '');
 const crewEdit = id => { const e = crew[id], p = RAW.people[id]; return e && (e.add ? !p : p && sameName(p.name, e.was)) ? e : null; };
@@ -182,7 +183,10 @@ function applyCrew() {
     const e = crewEdit(id); if (!e) continue;
     if (e.add) { people[id] = { id, name: e.name, team: '' }; if (!leave[id]) onDuty.add(id); }
     else if (e.del) { gone[id] = true; delete people[id]; onDuty.delete(id); leave[id] = '已從名單刪除'; }
-    else if (e.name) people[id] = { ...people[id], name: e.name };
+    else {
+      if (e.name) people[id] = { ...people[id], name: e.name };
+      if (e.on && e.on === RAW.date) { onDuty.add(id); delete leave[id]; }
+    }
   }
   const keep = id => !gone[id], blank = id => gone[id] ? null : id;   // 救護、公差的順序有意義 → 留空位不遞補
   R = { ...RAW, people, onDuty, leave, gone,
@@ -545,7 +549,8 @@ function renderCrew(force) {
   if (!force && list.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') { crewStale = true; return; }   // 正在打字：先不重畫
   crewStale = false;
   const top = list.scrollTop; list.innerHTML = '';
-  const ids = [...new Set([...Object.keys(RAW.people), ...Object.keys(R.people)])].sort((a, b) => a - b);
+  // 只列當日在勤的人（含今天刪除、可復原的）
+  const ids = [...new Set([...RAW.onDuty, ...R.onDuty])].filter(id => RAW.people[id] || R.people[id]).sort((a, b) => a - b);
   for (const id of ids) {
     const e = crewEdit(id) || {}, gone = !!e.del;
     const row = document.createElement('div'); row.className = 'row' + (gone ? ' gone' : ''); row.dataset.id = id;
@@ -553,8 +558,8 @@ function renderCrew(force) {
     const inp = document.createElement('input'); inp.value = e.name || RAW.people[id].name; inp.maxLength = 12; inp.disabled = gone; inp.setAttribute('aria-label', `${id} 號姓名`);
     inp.onchange = () => renameCrew(id, inp.value.trim());
     inp.onkeydown = ev => { if (ev.key === 'Enter' && !ev.isComposing) inp.blur(); };
-    const st = document.createElement('span'); st.className = 'st' + (e.add || e.name || gone ? ' chg' : '');
-    st.textContent = gone ? '已刪除' : e.add ? '手動新增' : e.name ? `原：${RAW.people[id].name}` : R.leave[id] || (R.onDuty.has(id) ? '在勤' : '未在勤');
+    const st = document.createElement('span'); st.className = 'st' + (e.add || e.name || e.on || gone ? ' chg' : '');
+    st.textContent = gone ? '已刪除' : e.add ? '手動新增' : e.name ? `原：${RAW.people[id].name}` : e.on ? `今日加入（${RAW.leave[id] || '原未在勤'}）` : '在勤';
     const btn = document.createElement('button'); btn.className = 'act' + (gone ? '' : ' del'); btn.textContent = gone ? '復原' : '刪除';
     btn.onclick = () => gone ? undeleteCrew(id) : deleteCrew(id);
     row.append(no, inp, st, btn); list.appendChild(row);
@@ -568,15 +573,20 @@ function renameCrew(id, name) {
   if (!name && !p) { crewMsg('姓名不能空白。'); renderCrew(true); return; }
   if (name && !nameOk(id, name)) { renderCrew(true); return; }
   if (e && e.add) crew[id] = { add: true, name };
-  else if (!name || sameName(name, p.name)) delete crew[id];   // 清空或改回原名＝取消改名
-  else crew[id] = { was: p.name, name };
+  else {
+    const on = e && e.on ? { on: e.on } : null;
+    if (name && !sameName(name, p.name)) crew[id] = { was: p.name, name, ...on };
+    else if (on) crew[id] = { was: p.name, ...on };
+    else delete crew[id];                                      // 清空或改回原名＝取消改名
+  }
   commitCrew();
 }
 function deleteCrew(id) {
   crewMsg('');
-  const e = crewEdit(id);
-  if (!confirm(`要刪除 ${id} 號「${nm(id)}」嗎？此人會從所有時段的編組移除。${e && e.add ? '' : '之後可以按「復原」加回來。'}`)) return;
-  if (e && e.add) delete crew[id]; else crew[id] = { was: RAW.people[id].name, ...(e && e.name ? { name: e.name } : {}), del: true };
+  const e = crewEdit(id), temp = !RAW.onDuty.has(id);           // temp＝今天手動加入的人，移除即可、不需要復原
+  if (!confirm(`要刪除 ${id} 號「${nm(id)}」嗎？此人會從所有時段的編組移除。${temp ? '' : '之後可以按「復原」加回來。'}`)) return;
+  if (temp) { if (e && e.name && !e.add) crew[id] = { was: e.was, name: e.name }; else delete crew[id]; }
+  else crew[id] = { was: RAW.people[id].name, ...(e && e.name ? { name: e.name } : {}), del: true };
   dropAssigned(id); commitCrew();
 }
 function undeleteCrew(id) {
@@ -593,12 +603,15 @@ $('crewAdd').onsubmit = ev => {
   ev.preventDefault();
   const no = $('crewNo').value.trim(), name = $('crewName').value.trim();
   if (!/^\d{1,3}$/.test(no) || !+no) return crewMsg('請輸入 1 到 3 位數字的編號。');
-  if (!name) return crewMsg('請輸入姓名。');
-  const id = String(+no);
-  if (R.gone[id]) return crewMsg(`${id} 號在名單中已刪除，請在下方按「復原」，再改姓名。`);
-  if (R.people[id]) return crewMsg(`${id} 號已經是「${nm(id)}」，要換人請直接改下方的姓名。`);
-  if (!nameOk(id, name)) return;
-  crew[id] = { add: true, name }; crewMsg('');
+  const id = String(+no), p = RAW.people[id];
+  if (!name && !p) return crewMsg('請輸入姓名。');
+  if (R.gone[id] && RAW.onDuty.has(id)) return crewMsg(`${id} 號在名單中已刪除，請在下方按「復原」，再改姓名。`);
+  if (R.people[id] && R.onDuty.has(id)) return crewMsg(`${id} 號已經是「${nm(id)}」，要換人請直接改下方的姓名。`);
+  if (name && !nameOk(id, name)) return;
+  // 勤務表上有、但今天未在勤的編號 → 今天加入在勤；勤務表上沒有的編號 → 手動新增
+  const renamed = p && (name ? (sameName(name, p.name) ? '' : name) : (crewEdit(id) || {}).name);
+  crew[id] = p ? { was: p.name, ...(renamed ? { name: renamed } : {}), on: RAW.date } : { add: true, name };
+  crewMsg('');
   $('crewNo').value = $('crewName').value = ''; commitCrew();
   $('crewList').querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: 'center' });
 };
@@ -658,10 +671,11 @@ async function openWorkbook(buf) {
   const prevDate = R && R.date;
   RAW = parseRoster(XLSX.read(buf, { type: 'array' }));
   for (const id of Object.keys(crew)) if (RAW.people[id] && !crewEdit(id)) delete crew[id];   // 勤務表已更新此編號 → 舊修改失效
+  for (const [id, e] of Object.entries(crew)) if (e.on && e.on !== RAW.date) { delete e.on; if (!e.name && !e.del) delete crew[id]; }   // 臨時加入只算當天
   applyCrew();
   if (R.date !== prevDate) { overrides = {}; manual = {}; mode = 'auto'; }
   else if (mode === 'manual') snapshot();
-  follow = true; save(); render();
+  follow = true; save(); render(); renderCrew(true);
   const missing = Object.keys(R.gone).filter(id => RAW.onDuty.has(id))
     .map(id => `${id} 號${RAW.people[id].name}今日在勤，但已在「人員管理」刪除，不會排入編組；要恢復請到 ⚙ → 人員管理按「復原」。`);
   const tips = [...new Set([...missing, ...R.warnings])];
