@@ -144,7 +144,7 @@
   <header>人員管理<button id="crewClose" aria-label="關閉">✕</button></header>
   <form id="crewAdd" autocomplete="off"><input id="crewNo" inputmode="numeric" maxlength="3" placeholder="編號" aria-label="編號"><input id="crewName" maxlength="16" placeholder="姓名" aria-label="姓名"><button class="act add">新增</button></form>
   <div class="msg" id="crewMsg"></div>
-  <div class="tip">直接改姓名欄，就由新的人接手該編號的所有勤務。新增的人會出現在「未分配」。<br>只列今日在勤同仁。休假同仁臨時來上班，輸入編號按新增即可（只算今天）。</div>
+  <div class="tip">直接改姓名欄，就由新的人接手該編號的所有勤務；下次上傳勤務表時恢復原名。新增的人會出現在「未分配」。<br>只列今日在勤同仁。休假同仁臨時來上班，輸入編號按新增即可（只算今天）。</div>
   <div id="crewList"></div>
 </div></div>
 <div id="empty"><div>請上傳今日勤務表</div><label>選擇 xlsx 檔<input type="file" class="file" accept=".xlsx,.xls"></label></div>
@@ -334,8 +334,7 @@ function cells(s) {
   fillRear();
   // 後座原本沒人可改開車時：由剛補進後座的人改開車，再補一次後座
   if (!drv11.auto) { fillDriver(); fillRear(); }
-  // 35 車報停：沒被拉去 11 車的 35 車人員不再掛在報停車上，改列「未分配」
-  if (isStopped('35')) ROWS.forEach(r => { seat('35', r).auto = null; });
+  // 11 車已滿 5 人、沒被拉去 11 車的 35 車人員：留在 35 車原座位不變
   for (const st of seats) {
     const isCmd = st.col === '11' && st.row === '帶隊官';
     put(`${st.col}.${st.row}`, st.auto, { mini: st.mini, veh: st.col, noClash: st.noClash, autoOnlyMini: isCmd || st.moved });
@@ -702,6 +701,8 @@ async function openWorkbook(buf) {
   RAW = parseRoster(XLSX.read(buf, { type: 'array' }));
   for (const id of Object.keys(crew)) if (RAW.people[id] && !crewEdit(id)) delete crew[id];   // 勤務表已更新此編號 → 舊修改失效
   for (const [id, e] of Object.entries(crew)) if (e.on && e.on !== RAW.date) { delete e.on; if (!e.name && !e.del) delete crew[id]; }   // 臨時加入只算當天
+  // 改名只到下次上傳為止：上傳勤務表後一律恢復勤務表上的姓名（手動新增、刪除的人不受影響）
+  for (const [id, e] of Object.entries(crew)) if (!e.add && e.name) { delete e.name; if (!e.del && !e.on) delete crew[id]; }
   applyCrew();
   if (R.date !== prevDate) { overrides = {}; manual = {}; mode = 'auto'; }
   else if (mode === 'manual') snapshot();
