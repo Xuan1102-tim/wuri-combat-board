@@ -39,7 +39,8 @@
   .sub{flex-direction:column;padding:0}
   .sub .mini{font-size:.45em;background:#bbf7d0;color:#14532d;width:100%;padding:2px 0}
   .sub .mini.out{background:#fde68a;color:#78350f}
-  .sub .nm{flex:1;display:flex;align-items:center;justify-content:center}
+  .sub .mini{overflow:hidden;text-overflow:ellipsis;flex:none}
+  .sub .nm{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
   .duo{padding:0;align-items:stretch}
   .duo>.drop{flex:1;display:flex;align-items:center;justify-content:center;font-size:.62em;min-width:0}
   .duo>.drop+.drop{border-left:1px dashed #cbd5e1}
@@ -55,6 +56,8 @@
   /* ---- 人名：隨時可拖 ---- */
   .p{display:inline-block;padding:.04em .2em;border-radius:.2em;touch-action:none;user-select:none;-webkit-user-select:none;
      cursor:grab;transition:background .12s, transform .12s}
+  .p.two{white-space:normal;word-break:break-all;line-height:1.05;padding-top:0;padding-bottom:0}   /* 特別長的姓名：分兩行 */
+  .free .p{max-width:100%;overflow:hidden;text-overflow:ellipsis}
   .p:hover{background:rgba(29,78,216,.1);transform:scale(1.04)}
   .drv .p:hover{background:rgba(255,255,255,.18)}
   .p.picked{outline:3px solid #f97316;outline-offset:1px}
@@ -427,6 +430,7 @@ function render() {
   const freeIds = [...R.onDuty].filter(id => !used.has(id) && !rest.includes(id)).sort((a, b) => a - b);
   freeIds.forEach(id => free.appendChild(chip(id, 'pool')));
   if (!freeIds.length) free.insertAdjacentHTML('beforeend', '<span class="none">（全員已分配）</span>');
+  fitNames();
 
   const tag = $('slotTag');
   tag.textContent = mode === 'manual' ? '手動模式：編組固定，不會隨時段自動變動' : follow ? '' : `正在看 ${R.slots[sel]} 時段（非現在）`;
@@ -439,6 +443,32 @@ function render() {
   if (mode === 'manual') $('slotSel').innerHTML = '<option>手動模式不分時段（切回自動才能選時段）</option>';
   else $('slotSel').innerHTML = R.slots.map((l, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${l}${i === nowSlot() ? '（現在）' : ''}${overrides[i] ? ' ✎' : ''}</option>`).join('');
 }
+
+/* 姓名太長時縮小字體放進格子；縮到六成還放不下就改兩行。格子上方的小標籤也一樣縮小 */
+function fitNames() {
+  for (const el of document.querySelectorAll('#board .p')) {
+    const box = el.parentElement;
+    if (box.classList.contains('free')) continue;            // 未分配區會自動換行
+    el.classList.remove('two'); el.style.fontSize = el.style.maxWidth = '';
+    const w = box.clientWidth * .95, h = box.clientHeight;
+    if (!w || (el.offsetWidth <= w && el.offsetHeight <= h)) continue;
+    let k = Math.min(1, w / el.offsetWidth * .98);
+    if (k < .6) {
+      el.classList.add('two'); el.style.maxWidth = w + 'px';
+      for (k = .8; k > .2; k -= .04) {
+        el.style.fontSize = k + 'em';
+        if (el.offsetHeight <= h && el.offsetHeight < parseFloat(getComputedStyle(el).fontSize) * 2.4) break;
+      }
+    }
+    el.style.fontSize = k + 'em';
+    if (el.offsetHeight > h) el.style.fontSize = k * h / el.offsetHeight * .98 + 'em';   // 格子太矮時也要縮
+  }
+  for (const el of document.querySelectorAll('#board .mini')) {
+    el.style.fontSize = '';
+    if (el.scrollWidth > el.clientWidth) el.style.fontSize = Math.max(.25, .45 * el.clientWidth / el.scrollWidth * .97) + 'em';
+  }
+}
+window.addEventListener('resize', () => { if (!drag) fitNames(); });
 
 function chip(id, from) {
   const s = document.createElement('span'); s.className = 'p'; s.textContent = nm(id);
