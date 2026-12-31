@@ -233,10 +233,10 @@ const isStopped = num => STOPPED.includes(num);
    2. 否則，在勤主管中此時段可上車者，編號小的優先
    3. 主管全都在休息／外勤時 → 看誰之後還會回來（不是一路休息到隔天 08 點），最早回來的升任；
       一路休息到結束的不列入 */
-function pickCommander(s, leader, cadre) {
+function pickCommander(s, leader, cadre, stay) {
   const free = (id, t) => !blockReason(id, t, null);
-  const order = [...new Set([leader, ...cadre].filter(Boolean))];
-  if (leader && free(leader, s)) return { id: leader };
+  const order = [...new Set([leader, ...cadre].filter(id => id && !stay.has(id)))];   // 火警值班留守，不當指揮官
+  if (leader && !stay.has(leader) && free(leader, s)) return { id: leader };
   const now = order.find(id => free(id, s));
   if (now) return { id: now, mini: leader ? `代理 ${leader}號` : '' };
   let best = null;
@@ -269,8 +269,11 @@ function cells(s) {
     put('火警1', duty, { mini: `值班代理（${listed.join('、')}號不在）`, autoOnlyMini: true });
     put('火警2', null);
   } else fw.forEach((id, i) => put(`火警${i + 1}`, R.gone[id] ? null : id));
+  // 火警值班（含代理的值班人員）留守隊上，不跟車出勤 → 不排上任何車，空位照補位規則補
+  const stay = new Set([out['火警1'].auto, out['火警2'].auto].filter(id => id && !away(id)));
+  const cannot = (id, veh) => stay.has(id) ? '火警值班留守' : blockReason(id, s, veh);
   // ---- 11 車帶隊官（指揮官）----
-  const cmd = pickCommander(s, leader, cadre.map(String));
+  const cmd = pickCommander(s, leader, cadre.map(String), stay);
 
   // ---- 各車座位：先放基本編組，再做救護互補 ----
   const seats = [];
@@ -295,7 +298,7 @@ function cells(s) {
     if (st.col === '11' && st.row === '帶隊官') { st.auto = cmd.id; st.mini = cmd.mini || ''; st.noClash = cmd.resting; continue; }
     if (!st.base) continue;
     if (st.base === cmd.id) continue;
-    if (!blockReason(st.base, s, st.col)) { st.auto = st.base; used.add(st.base); }
+    if (!cannot(st.base, st.col)) { st.auto = st.base; used.add(st.base); }
   }
   // 第二輪（互補）：後座的人被調去開救護車時，由那台救護車原本的車組補上後座
   for (const st of seats) {
@@ -303,7 +306,7 @@ function cells(s) {
     const amb = AMB.find(a => a !== st.col && PAIRED[st.col] !== a && p['a' + a].includes(st.base));
     if (!amb) continue;
     const crew = ((R.vehicles.find(v => v.num === amb) || {}).pos || []).map(x => x.base).filter(Boolean);
-    const sub = crew.find(id => !used.has(id) && !blockReason(id, s, st.col));
+    const sub = crew.find(id => !used.has(id) && !cannot(id, st.col));
     if (sub) { st.auto = sub; used.add(sub); }
   }
   const seat = (col, row) => seats.find(x => x.col === col && x.row === row);
@@ -384,7 +387,8 @@ function render() {
     if (mini) { d.classList.add('sub'); d.innerHTML = `<div class="mini${autoOnly ? ' out' : ''}">${mini}</div><div class="nm"></div>`; box = d.querySelector('.nm'); }
     box.appendChild(chip(id, key));
     const out = !isOut && outsideAt(sel).find(x => x.id === id);
-    const why = (c.noClash && id === c.auto) ? null : c.veh ? blockReason(id, sel, c.veh) : out ? `外勤：${out.duty}` : null;
+    const watch = c.veh && ['火警1', '火警2'].some(k => eff(sel, C[k]) === id);   // 火警值班被排上車 → 提醒
+    const why = watch ? '火警值班應留守隊上' : (c.noClash && id === c.auto) ? null : c.veh ? blockReason(id, sel, c.veh) : out ? `外勤：${out.duty}` : null;
     if (why) { d.classList.add('clash'); d.title = `${nm(id)}：${why}`; }
     return d;
   }
