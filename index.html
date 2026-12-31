@@ -56,7 +56,7 @@
   /* ---- 人名：隨時可拖 ---- */
   .p{display:inline-block;padding:.04em .2em;border-radius:.2em;touch-action:none;user-select:none;-webkit-user-select:none;
      cursor:grab;transition:background .12s, transform .12s}
-  .p.two{white-space:normal;word-break:break-all;line-height:1.05;padding-top:0;padding-bottom:0}   /* 特別長的姓名：分兩行 */
+  .p.two{white-space:normal;word-break:break-all;line-height:1.05;padding-top:0;padding-bottom:0}   /* 特別長的姓名：分行 */
   .free .p{max-width:100%;overflow:hidden;text-overflow:ellipsis}
   .p:hover{background:rgba(29,78,216,.1);transform:scale(1.04)}
   .drv .p:hover{background:rgba(255,255,255,.18)}
@@ -142,7 +142,7 @@
 </div>
 <div id="crew"><div class="box" role="dialog" aria-label="人員管理">
   <header>人員管理<button id="crewClose" aria-label="關閉">✕</button></header>
-  <form id="crewAdd" autocomplete="off"><input id="crewNo" inputmode="numeric" maxlength="3" placeholder="編號" aria-label="編號"><input id="crewName" maxlength="12" placeholder="姓名" aria-label="姓名"><button class="act add">新增</button></form>
+  <form id="crewAdd" autocomplete="off"><input id="crewNo" inputmode="numeric" maxlength="3" placeholder="編號" aria-label="編號"><input id="crewName" maxlength="16" placeholder="姓名" aria-label="姓名"><button class="act add">新增</button></form>
   <div class="msg" id="crewMsg"></div>
   <div class="tip">直接改姓名欄，就由新的人接手該編號的所有勤務。新增的人會出現在「未分配」。<br>只列今日在勤同仁。休假同仁臨時來上班，輸入編號按新增即可（只算今天）。</div>
   <div id="crewList"></div>
@@ -444,7 +444,7 @@ function render() {
   else $('slotSel').innerHTML = R.slots.map((l, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${l}${i === nowSlot() ? '（現在）' : ''}${overrides[i] ? ' ✎' : ''}</option>`).join('');
 }
 
-/* 姓名太長時縮小字體放進格子；縮到六成還放不下就改兩行。格子上方的小標籤也一樣縮小 */
+/* 姓名太長時縮小字體放進格子；縮到六成還放不下就分成兩到三行。格子上方的小標籤也一樣縮小 */
 function fitNames() {
   for (const el of document.querySelectorAll('#board .p')) {
     const box = el.parentElement;
@@ -457,7 +457,7 @@ function fitNames() {
       el.classList.add('two'); el.style.maxWidth = w + 'px';
       for (k = .8; k > .2; k -= .04) {
         el.style.fontSize = k + 'em';
-        if (el.offsetHeight <= h && el.offsetHeight < parseFloat(getComputedStyle(el).fontSize) * 2.4) break;
+        if (el.offsetHeight <= h && el.offsetHeight < parseFloat(getComputedStyle(el).fontSize) * 3.5) break;
       }
     }
     el.style.fontSize = k + 'em';
@@ -585,7 +585,7 @@ function renderCrew(force) {
     const e = crewEdit(id) || {}, gone = !!e.del;
     const row = document.createElement('div'); row.className = 'row' + (gone ? ' gone' : ''); row.dataset.id = id;
     const no = document.createElement('span'); no.className = 'no'; no.textContent = id;
-    const inp = document.createElement('input'); inp.value = e.name || RAW.people[id].name; inp.maxLength = 12; inp.disabled = gone; inp.setAttribute('aria-label', `${id} 號姓名`);
+    const inp = document.createElement('input'); inp.value = e.name || RAW.people[id].name; inp.maxLength = 16; inp.disabled = gone; inp.setAttribute('aria-label', `${id} 號姓名`);
     inp.onchange = () => renameCrew(id, inp.value.trim());
     inp.onkeydown = ev => { if (ev.key === 'Enter' && !ev.isComposing) inp.blur(); };
     const st = document.createElement('span'); st.className = 'st' + (e.add || e.name || e.on || gone ? ' chg' : '');
