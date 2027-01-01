@@ -51,6 +51,8 @@
     white-space:normal;align-content:center}
   .free .hd{font-size:.42em;color:#9a3412;background:#fed7aa;border-radius:4px;padding:2px 6px;letter-spacing:.1em}
   .free .p{font-size:.62em;background:#ffedd5;color:#9a3412;border:1px solid #fdba74;border-radius:999px;padding:.08em .5em}
+  .free .hd.r{background:#bbf7d0;color:#14532d}
+  .free .p.r{background:#dcfce7;color:#14532d;border-color:#86efac}
   .free .none{font-size:.45em;color:#c2410c;opacity:.6}
 
   /* ---- 人名：隨時可拖 ---- */
@@ -161,15 +163,22 @@ let RAW = null, crew = {};        // RAW＝勤務表原始內容；crew＝人員
 let mode = 'auto', manual = {};   // 手動／自動模式、手動模式的固定編組
 const $ = id => document.getElementById(id);
 const nm = id => (R.people[id] || {}).name || id;
-const nowSlot = () => (new Date().getHours() - 8 + 24) % 24;
+/* 一律用台灣時間（UTC+8），不受電腦、手機時區設定影響；取值要用 getUTC… */
+const twTime = (shiftHours = 0) => new Date(Date.now() + (8 + shiftHours) * 3600e3);
+const nowSlot = () => (twTime().getUTCHours() - 8 + 24) % 24;
+const clockText = () => twTime().toISOString().slice(11, 16);
 
-/* 標題日期＝勤務表上的日期（民國年轉西元），星期由日期推算；讀不到就原樣顯示 */
-function rosterDateText() {
+/* 標題日期＝台灣當天日期（過午夜就換日） */
+function todayText() {
+  const d = twTime();
+  return `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日　星期${'日一二三四五六'[d.getUTCDay()]}`;
+}
+/* 勤務表不是目前這一班（08 時到隔天 08 時）的 → 回傳提醒文字。標題不再顯示勤務表日期，靠這個避免看錯天 */
+function staleText() {
   const m = String(R.date || '').match(/(\d{2,4})年\s*(\d{1,2})月\s*(\d{1,2})日/);
-  if (!m) return R.date || '';
-  const y = +m[1] < 1911 ? +m[1] + 1911 : +m[1];
-  const d = new Date(y, +m[2] - 1, +m[3]);
-  return `${y}年${+m[2]}月${+m[3]}日　星期${'日一二三四五六'[d.getDay()]}`;
+  if (!m) return '';
+  const y = +m[1] < 1911 ? +m[1] + 1911 : +m[1], d = twTime(-8);
+  return y === d.getUTCFullYear() && +m[2] === d.getUTCMonth() + 1 && +m[3] === d.getUTCDate() ? '' : `⚠ 這是 ${+m[2]}月${+m[3]}日 的勤務表　`;
 }
 
 /* ============ 人員管理 ============
@@ -392,11 +401,10 @@ function render() {
     if (why) { d.classList.add('clash'); d.title = `${nm(id)}：${why}`; }
     return d;
   }
-  const now = new Date();
   // 第 1 列
   add('title', '台中市政府消防局烏日分隊', 'grid-column:1/4');
-  add('title', rosterDateText(), 'grid-column:4/8');
-  add('title clock', `<span id="clock">${now.toTimeString().slice(0, 5)}</span>`);
+  add('title', `<span id="today">${todayText()}</span>`, 'grid-column:4/8');
+  add('title clock', `<span id="clock">${clockText()}</span>`);
   // 第 2 列
   add('lab', '當日主管');
   person('主管', 'red', 'grid-column:2/4');
@@ -432,12 +440,18 @@ function render() {
   free.dataset.pool = '1';
   const freeIds = [...R.onDuty].filter(id => !used.has(id) && !rest.includes(id)).sort((a, b) => a - b);
   freeIds.forEach(id => free.appendChild(chip(id, 'pool')));
-  if (!freeIds.length) free.insertAdjacentHTML('beforeend', '<span class="none">（全員已分配）</span>');
+  // 休息同仁也列出來：停止休息出勤時，由值班同仁拖進編組。只掛在主管、公差、火警值班欄的人仍視為還沒排上
+  const seated = new Set(Object.values(C).filter(c => !/^(主管|公差|火警)/.test(c.key)).map(c => eff(sel, c)).filter(Boolean));
+  const restIds = rest.filter(id => R.onDuty.has(id) && !seated.has(id)).sort((a, b) => a - b);
+  if (restIds.length) free.insertAdjacentHTML('beforeend', '<span class="hd r">休息中</span>');
+  restIds.forEach(id => { const x = chip(id, 'pool'); x.classList.add('r'); free.appendChild(x); });
+  if (!freeIds.length && !restIds.length) free.insertAdjacentHTML('beforeend', '<span class="none">（全員已分配）</span>');
   fitNames();
 
   const tag = $('slotTag');
-  tag.textContent = mode === 'manual' ? '手動模式：編組固定，不會隨時段自動變動' : follow ? '' : `正在看 ${R.slots[sel]} 時段（非現在）`;
-  tag.className = mode === 'manual' || !follow ? 'off' : '';
+  const stale = staleText();
+  tag.textContent = stale + (mode === 'manual' ? '手動模式：編組固定，不會隨時段自動變動' : follow ? '' : `正在看 ${R.slots[sel]} 時段（非現在）`);
+  tag.className = stale || mode === 'manual' || !follow ? 'off' : '';
   document.querySelectorAll('#modeSw button').forEach(x => x.classList.toggle('on', x.dataset.m === mode));
   $('bApply').style.display = mode === 'manual' ? 'none' : '';
   $('bReset').textContent = mode === 'manual' ? '手動編組重設為目前時段的自動編組' : '清除此時段的調整';
@@ -466,6 +480,8 @@ function fitNames() {
     el.style.fontSize = k + 'em';
     if (el.offsetHeight > h) el.style.fontSize = k * h / el.offsetHeight * .98 + 'em';   // 格子太矮時也要縮
   }
+  const pool = document.querySelector('#board .free');       // 未分配人多時整區縮小
+  if (pool) { pool.style.fontSize = ''; for (let k = .95; k > .4 && pool.scrollHeight > pool.clientHeight + 1; k -= .05) pool.style.fontSize = k + 'em'; }
   for (const el of document.querySelectorAll('#board .mini')) {
     el.style.fontSize = '';
     if (el.scrollWidth > el.clientWidth) el.style.fontSize = Math.max(.25, .45 * el.clientWidth / el.scrollWidth * .97) + 'em';
@@ -723,7 +739,7 @@ if (cloudInit() !== false) render();
 // 在同一分頁貼上另一個編組連結時，只有 # 後面改變、頁面不會重新載入 → 主動重新載入以連上該編組
 window.addEventListener('hashchange', () => location.reload());
 setInterval(() => {
-  const c = $('clock'); if (c) c.textContent = new Date().toTimeString().slice(0, 5);
+  const c = $('clock'); if (c) { c.textContent = clockText(); $('today').textContent = todayText(); }
   if (R && follow && sel !== nowSlot() && !drag) render();
 }, 15000);
 </script>
